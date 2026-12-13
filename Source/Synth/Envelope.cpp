@@ -1,81 +1,63 @@
 #include "Envelope.h"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
 
-Envelope::Envelope(Type t) : type(t) {}
-
-double Envelope::computeCoeff(double timeSec, double sr)
+static double coefficient (double seconds, double sampleRate)
 {
-    // RC-style exponential: reaches ~99.3% in timeSec seconds
-    return std::exp(-1.0 / (timeSec * sr));
+    return std::exp (-1.0 / (seconds * sampleRate));
 }
 
-void Envelope::prepare(double sr)
+void Envelope::prepare (double newSampleRate)
 {
-    sampleRate  = sr;
-    // L'accento ha un attacco piu' rapido della nota. Nei 156 factory di
-    // Acid V VCAEnv303_AccentAttack ha mediana 0.0, cioe' il minimo: a 3 ms
-    // l'attacco arrotonda proprio il transiente che rende l'accento
-    // riconoscibile, e la nota accentata perde il morso.
-    attackCoeff = computeCoeff(type == Type::Accent ? 0.001 : 0.003, sr);
-
-    if (type == Type::Note)
-        decayCoeff = computeCoeff(0.300, sr);   // default 300ms, overridden by setDecay
-    else
-        decayCoeff = computeCoeff(0.200, sr);   // accent: fixed 200ms
-
-    state = State::Idle;
-    value = 0.0;
+    sampleRate   = newSampleRate;
+    attackCoeff  = coefficient (attackTime, sampleRate);
+    decayCoeff   = coefficient (decayTime,  sampleRate);
+    releaseCoeff = coefficient (0.008,      sampleRate);
+    reset();
 }
 
-void Envelope::setDecay(float decaySec)
+void Envelope::setDecay (double seconds)
 {
-    // Only meaningful for Note envelope
-    decayCoeff = computeCoeff(static_cast<double>(decaySec), sampleRate);
+    decayTime  = std::max (0.005, seconds);
+    decayCoeff = coefficient (decayTime, sampleRate);
 }
 
-void Envelope::trigger()
+void Envelope::trigger() { state = State::attack; }
+
+void Envelope::release()
 {
-    state = State::Attack;
-    // Don't reset value to 0 — allow retriggering from current level
+    if (state != State::idle)
+        state = State::release;
 }
 
 void Envelope::reset()
 {
-    state = State::Idle;
+    state = State::idle;
     value = 0.0;
 }
 
-float Envelope::processSample()
+double Envelope::process()
 {
     switch (state)
     {
-        case State::Idle:
-            value = 0.0;
+        case State::idle:
             break;
 
-        case State::Attack:
-        {
-            // Exponential attack toward 1.0
+        case State::attack:
             value = 1.0 - (1.0 - value) * attackCoeff;
             if (value >= 0.999)
             {
                 value = 1.0;
-                state = State::Decay;
+                state = State::decay;
             }
             break;
-        }
 
-        case State::Decay:
-            // RC-style exponential decay toward 0
-            value *= decayCoeff;
-            if (value < 1e-6)
-            {
-                value = 0.0;
-                state = State::Idle;
-            }
+        case State::decay:
+        case State::release:
+            value *= state == State::decay ? decayCoeff : releaseCoeff;
+            if (value < 1.0e-6)
+                reset();
             break;
     }
-
-    return static_cast<float>(value);
+    return value;
 }

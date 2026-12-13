@@ -1,141 +1,85 @@
 #include "VCO.h"
+#include <algorithm>
 #include <cmath>
 
-VCO::VCO() {}
-
-void VCO::prepare(double sr)
+namespace
 {
-    sampleRate = sr;
-    phase = 0.0;
-    slideCoeff = std::exp(-1.0 / (0.025 * sampleRate));   // τ = 25ms
+    double polyBlep (double t, double dt)
+    {
+        if (t < dt)       { t /= dt;             return t + t - t * t - 1.0; }
+        if (t > 1.0 - dt) { t = (t - 1.0) / dt;  return t * t + t + t + 1.0; }
+        return 0.0;
+    }
+
+    double squareWave (double phase, double dt)
+    {
+        const double half = phase + 0.5 >= 1.0 ? phase - 0.5 : phase + 0.5;
+        return (phase < 0.5 ? 1.0 : -1.0) + polyBlep (phase, dt) - polyBlep (half, dt);
+    }
+
+    void advance (double& phase, double dt)
+    {
+        phase += dt;
+        if (phase >= 1.0) phase -= 1.0;
+    }
+}
+
+void VCO::prepare (double newSampleRate)
+{
+    sampleRate = newSampleRate;
+    slideCoeff = 1.0 - std::exp (-1.0 / (0.025 * sampleRate));
+    reset();
 }
 
 void VCO::reset()
 {
-    phase    = 0.0;
-    subPhase = 0.0;
-    sliding  = false;
+    phase = subPhase = 0.0;
+    currentHz = targetHz;
+    sliding = false;
 }
 
-void VCO::setSubVolume(float v)
+void VCO::setNote (int midiNote, bool slide)
 {
-    subVol = juce::jlimit(0.0f, 1.0f, v);
+    targetHz = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
+    sliding  = slide;
+    if (! slide)
+        currentHz = targetHz;
 }
 
-double VCO::noteToHz(int note, float tuning)
+void VCO::setPitchOffset (double semitones)
 {
-    return 440.0 * std::pow(2.0, (note - 69 + tuning / 100.0) / 12.0);
+    if (std::abs (semitones - pitchOffset) < 1.0e-9)
+        return;
+
+    pitchOffset = semitones;
+    pitchRatio  = std::pow (2.0, semitones / 12.0);
 }
 
-void VCO::setNote(int midiNote, float tuning)
+double VCO::process()
 {
-    tuningCents = tuning;
-    targetFreq  = noteToHz(midiNote, tuning);
-    if (!sliding)
-        currentFreq = targetFreq;
-}
-
-void VCO::setSlide(bool enable, int fromNote, int toNote)
-{
-    sliding     = enable;
-    currentFreq = noteToHz(fromNote, tuningCents);
-    targetFreq  = noteToHz(toNote,   tuningCents);
-}
-
-void VCO::setWaveform(int wf)
-{
-    waveform = wf;
-}
-
-// PolyBLEP correction at discontinuities
-double VCO::polyBlep(double t, double dt)
-{
-    if (t < dt)
-    {
-        t /= dt;
-        return t + t - t * t - 1.0;
-    }
-    else if (t > 1.0 - dt)
-    {
-        t = (t - 1.0) / dt;
-        return t * t + t + t + 1.0;
-    }
-    return 0.0;
-}
-
-double VCO::processSaw()
-{
-    double dt  = phaseInc;
-    // Rampa lineare. Si e' provato a curvarla come la carica del condensatore
-    // del 303: misurato, non serve. Anche con curvatura estrema le armoniche
-    // cambiano di meno di 1 dB, perche' il contenuto armonico di una dente di
-    // sega lo determina il salto a fine ciclo, non la forma della rampa fra un
-    // salto e l'altro. Costava un exp() per campione per nulla.
-    double out = 2.0 * phase - 1.0;
-    out -= polyBlep(phase, dt);                  // correct discontinuity at 0
-    return out;
-}
-
-// Sub: onda quadra un'ottava sotto, con la sua fase indipendente.
-double VCO::processSub()
-{
-    const double dt  = phaseInc * 0.5;
-    double out = (subPhase < 0.5) ? 1.0 : -1.0;
-    out += polyBlep(subPhase, dt);
-    out -= polyBlep(std::fmod(subPhase + 0.5, 1.0), dt);
-
-    subPhase += dt;
-    if (subPhase >= 1.0) subPhase -= 1.0;
-    return out;
-}
-
-double VCO::processSquare()
-{
-    double dt  = phaseInc;
-    double out = (phase < 0.5) ? 1.0 : -1.0;
-    out += polyBlep(phase, dt);              // rising edge at 0
-    out -= polyBlep(std::fmod(phase + 0.5, 1.0), dt); // falling edge at 0.5
-    return out;
-}
-
-float VCO::processSample()
-{
-    // Slide: exponential interpolation
     if (sliding)
     {
-        double diff = targetFreq - currentFreq;
-        if (std::fabs(diff) < 0.01)
+        if (std::abs (targetHz - currentHz) < 0.01)
         {
-            currentFreq = targetFreq;
-            sliding = false;
+            currentHz = targetHz;
+            sliding   = false;
         }
         else
         {
-            // Per-sample exponential approach
-            currentFreq += (targetFreq - currentFreq) * (1.0 - slideCoeff);
+            currentHz += (targetHz - currentHz) * slideCoeff;
         }
     }
 
-    phaseInc = currentFreq / sampleRate;
+    const double dt = std::min (0.45, currentHz * pitchRatio / sampleRate);
+    double out = square ? squareWave (phase, dt)
+                        : 2.0 * phase - 1.0 - polyBlep (phase, dt);
 
-    double out = (waveform == 0) ? processSaw() : processSquare();
+    // Il sub gira anche a volume zero, cosi' riaprendolo non fa scalini.
+    const double sub = squareWave (subPhase, dt * 0.5);
+    if (subVolume > 1.0e-4)
+        out = (out + subVolume * 0.8 * sub) / (1.0 + subVolume * 0.7);
 
-    // Il sub gira sempre: la sua fase deve restare agganciata anche quando il
-    // volume e' a zero, altrimenti riaprendolo entra a fase casuale e si sente
-    // uno scalino.
-    const double sub = processSub();
-    if (subVol > 1.0e-4f)
-    {
-        // Il denominatore tiene il picco intorno a 1.0 su tutta la corsa del
-        // sub (misurato 1.04 a 0.55, 1.06 a fondo corsa). Serve perche' a
-        // decidere quanta saturazione entra nel ladder deve restare il knob
-        // Distort, non il volume del sub.
-        out = (out + static_cast<double>(subVol) * 0.8 * sub)
-            / (1.0 + static_cast<double>(subVol) * 0.7);
-    }
-
-    phase += phaseInc;
-    if (phase >= 1.0) phase -= 1.0;
-
-    return static_cast<float>(out);
+    advance (phase, dt);
+    advance (subPhase, dt * 0.5);
+    return out;
 }
