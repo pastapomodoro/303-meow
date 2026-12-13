@@ -1,72 +1,44 @@
 #pragma once
-#include <JuceHeader.h>
+#include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
 
+// L'interfaccia e' la pagina in web/, la stessa della web app. Qui ci sono solo
+// il ponte verso i parametri e il sequencer, e i file della pagina.
 class TB303Editor : public juce::AudioProcessorEditor,
-                    public juce::Timer
+                    private juce::Timer
 {
 public:
-    explicit TB303Editor(TB303Processor& p);
+    explicit TB303Editor (TB303Processor&);
     ~TB303Editor() override;
 
-    void paint(juce::Graphics&) override {}
     void resized() override;
-    void timerCallback() override;
 
-    TB303Processor& processor;
-
-    // Pubblica come getResource, e per lo stesso motivo: la chiama una lambda
-    // registrata in makeOptions, che e' una funzione libera. Manda lo stato del
-    // sequencer alla UI su richiesta e non solo dal timer, perche' il primo
-    // invio del timer parte ~50 ms dopo l'apertura - quando la WebView non ha
-    // ancora caricato la pagina - e si perde; dopo, a transport fermo, non
-    // cambiando ne' step ne' pattern non ne partono altri e la UI resta senza
-    // dati per sempre.
-    void emitState();
-
-    std::optional<juce::WebBrowserComponent::Resource>
-        getResource(const juce::String& url);
+    static std::optional<juce::WebBrowserComponent::Resource> getResource (const juce::String& url);
+    juce::WebBrowserComponent& getBrowser() { return browser; }
 
 private:
+    using Arguments  = juce::Array<juce::var>;
+    using Completion = juce::WebBrowserComponent::NativeFunctionCompletion;
 
-    // ── Slider relays (one per APVTS float param) ────────────────
-    juce::WebSliderRelay cutoffRelay      { "cutoff"        };
-    juce::WebSliderRelay resonanceRelay   { "resonance"     };
-    juce::WebSliderRelay envModRelay      { "envMod"        };
-    juce::WebSliderRelay decayRelay       { "decay"         };
-    juce::WebSliderRelay accentRelay      { "accent"        };
-    juce::WebSliderRelay volumeRelay      { "volume"        };
-    juce::WebSliderRelay tuningRelay      { "tuning"        };
-    juce::WebSliderRelay distortionRelay  { "distortion"    };
-    juce::WebSliderRelay tempoRelay       { "tempo"         };
-    juce::WebSliderRelay delayTimeRelay   { "delayTime"     };
-    juce::WebSliderRelay delayFbRelay     { "delayFeedback" };
-    juce::WebSliderRelay delayMixRelay    { "delayMix"      };
-    juce::WebSliderRelay reverbSizeRelay  { "reverbSize"    };
-    juce::WebSliderRelay reverbMixRelay   { "reverbMix"     };
+    juce::WebBrowserComponent::Options makeOptions();
+    void timerCallback() override;
 
-    // ── Toggle relays (binary APVTS params) ──────────────────────
-    juce::WebToggleButtonRelay playRelay     { "play"     };
-    juce::WebToggleButtonRelay waveformRelay { "waveform" };
+    Pattern&  currentPattern();
+    juce::var makeState() const;
+    void      sendStateIfChanged();
 
-    // ── WebBrowserComponent (must be declared AFTER relays) ──────
+    TB303Processor& processorRef;
+
+    // L'ordine conta: i relay devono esistere prima del browser e gli
+    // attachment devono morire prima di entrambi.
+    std::vector<std::unique_ptr<juce::WebSliderRelay>>       sliderRelays;
+    std::vector<std::unique_ptr<juce::WebToggleButtonRelay>> toggleRelays;
     juce::WebBrowserComponent browser;
+    std::vector<std::unique_ptr<juce::WebSliderParameterAttachment>>       sliderAttachments;
+    std::vector<std::unique_ptr<juce::WebToggleButtonParameterAttachment>> toggleAttachments;
 
-    // ── Parameter attachments ─────────────────────────────────────
-    using SA = juce::WebSliderParameterAttachment;
-    using TA = juce::WebToggleButtonParameterAttachment;
-    std::unique_ptr<SA> cutoffAtt, resonanceAtt, envModAtt, decayAtt;
-    std::unique_ptr<SA> accentAtt, volumeAtt, tuningAtt, distortionAtt, tempoAtt;
-    std::unique_ptr<SA> delayTimeAtt, delayFbAtt, delayMixAtt;
-    std::unique_ptr<SA> reverbSizeAtt, reverbMixAtt;
-    std::unique_ptr<TA> playAtt, waveformAtt;
+    juce::String lastState;
+    bool         wasPlaying = false;
 
-    // ── Step / pattern tracking for timer ────────────────────────
-    int lastStep    = -1;
-    int lastPattern = -1;
-
-    // ── Helper: serialize current pattern to var ──────────────────
-    juce::var buildStateVar();
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TB303Editor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TB303Editor)
 };

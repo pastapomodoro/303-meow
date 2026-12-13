@@ -1,0 +1,7 @@
+{
+  "name": "acidlab-ui-tests",
+  "private": true,
+  "description": "Test headless della UI in modalità web e plugin",
+  "scripts": { "test": "node --test --test-concurrency=1 ui.test.js" },
+  "devDependencies": { "playwright-core": "^1.55.0" }
+}

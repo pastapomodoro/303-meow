@@ -1,30 +1,20 @@
 #include "TB303Engine.h"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
 
-TB303Engine::TB303Engine() {}
+TB303Engine::TB303Engine() { prepare (44100.0); }
 
-void TB303Engine::prepare(double sampleRate, int blockSize)
+void TB303Engine::prepare (double sampleRate)
 {
-    vco.prepare(sampleRate);
-    vcf.prepare(sampleRate, blockSize);
-    vca.setVolume(0.8f);
-
-    noteEnv.prepare(sampleRate);
-    accentEnv.prepare(sampleRate);
-
-    // 13 kHz: sopra la banda utile del 303 (il VCF arriva a 20k ma il timbro
-    // vive sotto i 5) e sotto la zona in cui il waveshaper concentra la sua
-    // sporcizia residua. Abbastanza alto da non sentirsi come un filtro.
-    toneShaper.prepare(sampleRate, 13000.0);
-
-    // 180 Hz: sotto la fondamentale delle note piu' basse del 303, quindi
-    // aggiunge peso senza impastare la zona in cui vive il timbro.
-    bassCoeff = 1.0 - std::exp(-2.0 * juce::MathConstants<double>::pi
-                               * 180.0 / sampleRate);
-    bassLp    = 0.0;
-
-    noteEnv.setDecay(0.3f);
+    vco.prepare (sampleRate);
+    vcf.prepare (sampleRate);
+    filterEnv.prepare (sampleRate);
+    ampEnv.prepare (sampleRate);
+    accentEnv.prepare (sampleRate);
+    bassShelf.prepare (sampleRate, 180.0);
+    toneFilter.prepare (sampleRate, 13000.0);
+    tone = -1.0;
+    setTone (1.0f);
     reset();
 }
 
@@ -32,74 +22,74 @@ void TB303Engine::reset()
 {
     vco.reset();
     vcf.reset();
-    noteEnv.reset();
+    filterEnv.reset();
+    ampEnv.reset();
     accentEnv.reset();
-    vca.reset();
-    toneShaper.reset();
-    bassLp      = 0.0;
-    noteActive  = false;
+    vcaSaturation.reset();
+    distSaturation.reset();
+    bassShelf.reset();
+    toneFilter.reset();
+    dcX = dcY = 0.0;
 }
 
-void TB303Engine::setCutoff(float hz)       { vcf.setCutoff(hz);       }
-void TB303Engine::setResonance(float r)     { vcf.setResonance(r);     }
-void TB303Engine::setEnvMod(float amount)   { vcf.setEnvMod(amount);   }
-void TB303Engine::setDecay(float seconds)   { noteEnv.setDecay(seconds);}
-void TB303Engine::setVolume(float v)        { vca.setVolume(v);        }
-void TB303Engine::setWaveform(int wf)       { vco.setWaveform(wf);     }
-void TB303Engine::setTuning(float cents)    { tuningCents = cents;     }
-void TB303Engine::setDistortion(float d)    { distortion  = d;         }
-void TB303Engine::setSubVolume(float v)     { vco.setSubVolume(v);     }
-
-void TB303Engine::setAccentLevel(float level)
+void TB303Engine::setTone (float amount)
 {
-    accentLevel = level;
-    vcf.setAccentMod(level);
+    if (std::abs (amount - tone) < 1.0e-7)
+        return;
+
+    tone = amount;
+    toneFilter.setCutoff (800.0 * std::pow (13000.0 / 800.0, tone));
 }
 
-void TB303Engine::noteOn(int midiNote, bool accent, bool slide, int previousNote)
+void TB303Engine::setLevel (float amount)
 {
-    if (slide)
-        vco.setSlide(true, previousNote, midiNote);
-    else
-    {
-        vco.setSlide(false, midiNote, midiNote);
-        vco.setNote(midiNote, tuningCents);
-    }
+    if (std::abs (amount - level) < 1.0e-7)
+        return;
 
-    if (!slide)
-    {
-        noteEnv.trigger();
-        if (accent)
-            accentEnv.trigger();
-    }
+    level     = amount;
+    levelGain = std::pow (10.0, (level - 0.5) * 24.0 / 20.0);
+}
 
-    lastNote   = midiNote;
-    noteActive = true;
+void TB303Engine::noteOn (int midiNote, bool accented, bool slide)
+{
+    // Se la nota precedente si e' gia' spenta non c'e' nulla da legare.
+    const bool legato = slide && ampEnv.getValue() > 0.01;
+    vco.setNote (midiNote, legato);
+
+    if (legato)
+        return;
+
+    filterEnv.trigger();
+    ampEnv.trigger();
+    if (accented)
+        accentEnv.trigger();
 }
 
 void TB303Engine::noteOff()
 {
-    // TB-303 uses gate-length-independent envelopes — no action needed here.
-    // The decay envelope runs freely regardless of gate.
-    noteActive = false;
+    // Il filtro continua la sua corsa: chiuderlo di scatto si sentirebbe.
+    ampEnv.release();
+    accentEnv.release();
 }
 
 float TB303Engine::processSample()
 {
-    float envOut    = noteEnv.processSample();
-    float accentOut = accentEnv.processSample();
+    const double env = filterEnv.process();
+    const double amp = ampEnv.process();
+    const double acc = accentEnv.process();
 
-    float vcoOut  = vco.processSample();
-    float driven  = vcoOut * (1.0f + distortion * 2.0f);   // drive VCF input
-    float vcfOut  = vcf.processSample(driven, envOut, accentOut);
+    const double filtered = vcf.process (vco.process() * (1.08 + distortion * 1.65), env, acc, vco.getNoteHz());
 
-    // Bass boost prima del VCA: e' compensazione del filtro, non un effetto
-    // in coda, quindi deve passare per l'inviluppo d'ampiezza come il resto.
-    bassLp += bassCoeff * (static_cast<double>(vcfOut) - bassLp);
-    const float boosted = vcfOut + kBassBoost * static_cast<float>(bassLp);
+    // Il ladder svuota il basso salendo di risonanza: uno shelf lo restituisce.
+    const double voice = filtered + 0.5 * bassShelf.process (filtered);
 
-    float vcaOut  = vca.processSample(boosted, envOut, accentOut, accentLevel);
-    float out     = toneShaper.process(vcaOut);
+    const double v = vcaSaturation.process (voice * std::min (amp + acc * accent, 2.0) * volume);
 
-    return out;
+    const double shaped = distSaturation.process (v * (1.0 + distortion * 6.0)) / (1.0 + distortion * 0.65);
+    const double mixed  = v + (shaped - v) * (distortion * 0.82);
+
+    dcY = mixed - dcX + 0.9995 * dcY;
+    dcX = mixed;
+
+    return static_cast<float> (toneFilter.process (dcY) * levelGain);
 }

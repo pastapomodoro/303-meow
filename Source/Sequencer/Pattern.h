@@ -1,35 +1,46 @@
 #pragma once
-#include <JuceHeader.h>
+#include <juce_data_structures/juce_data_structures.h>
 #include <array>
+#include <atomic>
 
 struct Step
 {
-    int  note   = 48;  // MIDI note (C3 = 48 by default)
+    int  note   = 48;
     bool gate   = false;
     bool accent = false;
     bool slide  = false;
-    int  octave = 0;   // -1, 0, +1 transposition in octaves
+    int  octave = 0;
+
+    bool operator== (const Step& o) const
+    {
+        return note == o.note && gate == o.gate && accent == o.accent
+            && slide == o.slide && octave == o.octave;
+    }
 };
 
+// Il pattern viene scritto dalla UI mentre l'audio lo legge: ogni step sta in
+// un solo atomico a 32 bit, quindi non si legge mai uno step scritto a meta'.
 class Pattern
 {
 public:
+    static constexpr int MAX_STEPS = 16;
+    static constexpr int MAX_OCTAVE = 2;
+
     Pattern();
 
-    static constexpr int MAX_STEPS = 16;
+    void setLength (int newLength);
+    int  getLength() const;
 
-    void  setLength(int len);          // 1-16
-    int   getLength() const;
+    Step getStep (int index) const;
+    void setStep (int index, const Step& step);
 
-    Step& getStep(int index);
-    const Step& getStep(int index) const;
-    void  setStep(int index, const Step& step);
-
-    // Serialization for APVTS state
     juce::ValueTree toValueTree() const;
-    void fromValueTree(const juce::ValueTree& tree);
+    void fromValueTree (const juce::ValueTree& tree);
 
 private:
-    std::array<Step, MAX_STEPS> steps;
-    int length = 16;
+    static uint32_t pack (const Step& step);
+    static Step     unpack (uint32_t bits);
+
+    std::array<std::atomic<uint32_t>, MAX_STEPS> steps;
+    std::atomic<int> length { MAX_STEPS };
 };
