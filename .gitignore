@@ -1,61 +1,10 @@
-# Build output
-build/
-build-release/
-build-vst3/
-
-# Dependencies (JUCE fetched via CMake FetchContent)
-.deps/
-
-# macOS
+build*/
 .DS_Store
-**/.DS_Store
-
-# CMake
-CMakeCache.txt
-CMakeFiles/
-cmake_install.cmake
-Makefile
-
-# IDE
 .vscode/
 .idea/
-*.xcodeproj/
-*.xcworkspace/
-
-# JUCE generated
-JuceLibraryCode/
-
-# Compiled objects
-*.o
-*.a
-*.dylib
-*.so
-*.dll
-
-# DAW project files
-*.als
-*.ptx
-*.logic
-
-# API keys — mai versionare
 .env
-.env.local
-
-# Texture candidates generate da Gemini (staging area, non versionate)
-# Solo il PNG approvato in Resources/ viene versionato.
-# Si esclude il contenuto e non la cartella: una negazione dentro una directory
-# esclusa non viene mai valutata da git.
-assets/textures/*
-# Queste tre sono passate da candidate a produzione: le carica il CSS di
-# index.html, quindi senza versionarle il repo non riproduce la UI deployata.
-!assets/textures/acidv_dark_chassis.webp
-!assets/textures/acidv_keycap_ivory.webp
-!assets/textures/acidv_panel_offwhite.webp
-
-# File di staging e lavoro intermedio
-_staged.html
-building process/
-
-# Claude Code config
+.env.*
+.vercel/
 .claude/
-build-desktop/
+node_modules/
+tests/ui/screenshots/
