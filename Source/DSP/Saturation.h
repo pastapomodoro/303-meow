@@ -1,29 +1,10 @@
 #pragma once
 #include <cmath>
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  ADAA — Antiderivative Anti-Aliasing di primo ordine per tanh()
-//
-//  Un waveshaper genera armoniche molto oltre Nyquist. In tempo discreto
-//  quelle armoniche non spariscono: si ripiegano dentro la banda audio a
-//  frequenze non armoniche. E' esattamente il timbro metallico e stridulo che
-//  si sente sulle note alte e con il drive aperto — non e' saturazione, e'
-//  aliasing.
-//
-//  La soluzione ovvia sarebbe oversamplare, ma qui la catena e' campione per
-//  campione e infilare un oversampler significherebbe riscriverla. ADAA
-//  risolve lo stesso problema restando per-campione: invece di valutare la
-//  curva nel punto, la si integra sul segmento percorso tra due campioni
-//
-//      y[n] = ( F(x[n]) - F(x[n-1]) ) / ( x[n] - x[n-1] )        F' = f
-//
-//  cioe' il valore medio della nonlinearita' lungo il tratto. Le transizioni
-//  brusche vengono smussate prima che possano generare le armoniche alte, e
-//  l'aliasing cala di parecchi dB al costo di una memoria di un campione.
-//
-//  Rif. Parker, Zavalishin, Le Bivic, "Reducing the Aliasing of Nonlinear
-//  Waveshaping Using Continuous-Time Convolution", DAFx-16.
-// ─────────────────────────────────────────────────────────────────────────────
+// tanh() con antialiasing ADAA di primo ordine: invece di valutare la curva nel
+// punto se ne prende il valore medio fra due campioni,
+//     y[n] = ( F(x[n]) - F(x[n-1]) ) / ( x[n] - x[n-1] ),   F' = tanh
+// Rif. Parker, Zavalishin, Le Bivic, DAFx-16.
 class AdaaTanh
 {
 public:
@@ -38,9 +19,7 @@ public:
         const double F  = antiderivative (x);
         const double dx = x - xPrev;
 
-        // Quando i due campioni quasi coincidono il rapporto e' 0/0: sotto
-        // soglia si ricade sulla valutazione diretta nel punto medio, che li'
-        // e' indistinguibile dal limite ed e' numericamente stabile.
+        // A campioni quasi uguali il rapporto e' 0/0: vale il punto medio.
         const double y = (std::abs (dx) < 1.0e-5)
                        ? std::tanh (0.5 * (x + xPrev))
                        : (F - fPrev) / dx;
@@ -51,9 +30,7 @@ public:
     }
 
 private:
-    // Primitiva di tanh: ln(cosh(x)).
-    // Scritta come |x| + ln(1+e^-2|x|) - ln2 perche' cosh(x) va in overflow
-    // gia' intorno a x=710, e con il drive a fondo corsa ci si arriva.
+    // ln(cosh(x)), scritta cosi' per non andare in overflow.
     static double antiderivative (double x)
     {
         const double a = std::abs (x);
@@ -64,11 +41,7 @@ private:
     double fPrev = 0.0;
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Filtro a un polo, usato come damping e come tone shaping.
-//  Volutamente minimale: nel percorso di feedback del delay serve dolcezza,
-//  non pendenza.
-// ─────────────────────────────────────────────────────────────────────────────
+// Passa-basso a un polo.
 class OnePoleLP
 {
 public:
@@ -88,10 +61,10 @@ public:
     }
 
     void  reset()            { z = 0.0; }
-    float process (float x)
+    double process (double x)
     {
-        z += coeff * (static_cast<double> (x) - z);
-        return static_cast<float> (z);
+        z += coeff * (x - z);
+        return z;
     }
 
 private:

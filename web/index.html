@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#090d0c">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AcidLab">
+<meta name="format-detection" content="telephone=no">
+<meta name="description" content="AcidLab — sintetizzatore di basso acid, suonabile dal browser.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="assets/icons/icon-512.png">
+<title>AcidLab 1.1.0</title>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/synth.css">
+<link rel="stylesheet" href="css/sequencer.css">
+<link rel="stylesheet" href="css/fx.css">
+<link rel="stylesheet" href="css/preset.css">
+<link rel="stylesheet" href="css/settings.css">
+<link rel="stylesheet" href="css/shell.css">
+</head>
+<body>
+
+<div id="app-stage"><div id="app-scale"><div class="chassis">
+
+  <header class="nameplate">
+    <div class="brand-lockup">
+      <img class="brand-logo" src="assets/branding/acidlab-logo-header.webp" alt="AcidLab — Bass Synthesizer">
+    </div>
+    <nav class="nav-tabs">
+      <button class="tab active" data-page="synth"><span class="tab-led"></span>Synth</button>
+      <button class="tab" data-page="seq"><span class="tab-led"></span>Sequencer</button>
+      <button class="tab" data-page="fx"><span class="tab-led"></span>FX</button>
+      <button class="tab" data-page="preset"><span class="tab-led"></span>Preset</button>
+      <button class="tab" data-page="settings"><span class="tab-led"></span>Settings</button>
+    </nav>
+    <div class="status-area">
+      <div class="led-run"></div>
+      <span><span id="run-state">Standby</span><b>·</b>BPM <span data-bpm></span><b>·</b><span>v1.1.0</span></span>
+    </div>
+  </header>
+
+  <main class="content">
+
+    <!-- ── Synth ── -->
+    <section class="page active" id="page-synth">
+      <div class="grid-3">
+
+        <div class="col">
+          <div class="card card-fill">
+            <div class="card-hdr"><span class="card-hdr-txt">Control</span></div>
+            <div class="card-body ctrl-panel">
+
+              <div class="ctrl-sec">
+                <div class="ctrl-lbl">Transport</div>
+                <div class="transport-row">
+                  <button class="btn transport-btn" data-action="play"><span>▶</span> PLAY</button>
+                  <button class="btn transport-btn" data-action="stop"><span>■</span> STOP</button>
+                  <div class="midi-cell">
+                    <div class="midi-cap">MIDI</div>
+                    <div id="midi-switch" role="switch" aria-label="MIDI mode"><div class="midi-thumb"></div></div>
+                    <div class="midi-state" id="midi-lbl">OFF</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ctrl-sec">
+                <div class="ctrl-lbl">Tempo</div>
+                <div class="knobs-row osc-row">
+                  <div class="bpm-lcd"><span class="bpm-num" data-bpm></span><span class="bpm-unit">BPM</span></div>
+                  <div class="knob-sep"></div>
+                  <div class="tw-wrap">
+                    <div class="thumbwheel" id="bpm-wheel" title="BPM — trascina in verticale">
+                      <div class="tw-ridges"></div>
+                      <div class="tw-shade"></div>
+                      <span class="tw-index"></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ctrl-sec ctrl-grow">
+                <div class="ctrl-lbl">Pattern</div>
+                <div id="pat-btns"></div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card card-fill">
+            <div class="card-hdr"><span class="card-hdr-txt">Voice</span></div>
+            <div class="card-body voice-body">
+
+              <div class="knobs-row">
+                <div class="kgroup" style="--n:4">
+                  <div class="kgroup-lbl">VCF — Filter</div>
+                  <div class="kgroup-row">
+                    <div class="knob-wrap">
+                      <div class="knob knob-m" data-param="cutoff"></div>
+                      <div class="knob-lbl">Cutoff</div><div class="knob-val"></div>
+                    </div>
+                    <div class="knob-wrap">
+                      <div class="knob knob-m" data-param="resonance"></div>
+                      <div class="knob-lbl">Resonance</div><div class="knob-val"></div>
+                    </div>
+                    <div class="knob-wrap">
+                      <div class="knob knob-m" data-param="envMod"></div>
+                      <div class="knob-lbl">Env Mod</div><div class="knob-val"></div>
+                    </div>
+                    <div class="knob-wrap">
+                      <div class="knob knob-m" data-param="decay"></div>
+                      <div class="knob-lbl">Decay</div><div class="knob-val"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="knob-sep"></div>
+                <div class="kgroup" style="--n:1">
+                  <div class="kgroup-lbl">VCA — Amp</div>
+                  <div class="kgroup-row">
+                    <div class="knob-wrap">
+                      <div class="knob knob-m" data-param="accent"></div>
+                      <div class="knob-lbl">Accent</div><div class="knob-val"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="knob-sep"></div>
+                <div class="kgroup" style="--n:1">
+                  <div class="kgroup-lbl">Drive</div>
+                  <div class="kgroup-row">
+                    <div class="knob-wrap">
+                      <div class="knob knob-m" data-param="distortion"></div>
+                      <div class="knob-lbl">Distort</div><div class="knob-val"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lcd-wrap"><div class="lcd">
+                <div class="lcd-topbar">
+                  <div class="lcd-brand">ACIDLAB</div>
+                  <div class="lcd-topstats">
+                    <span>PAT <b id="lcd-pat">01</b></span>
+                    <span>BPM <b data-bpm></b></span>
+                    <span>ENGINE <b>303</b></span>
+                  </div>
+                  <div id="play-ind"></div>
+                </div>
+
+                <div class="lcd-mid">
+                  <div class="lcd-module lcd-main-panel">
+                    <div class="lcd-module-label"><span>Main out</span><strong>LIVE</strong></div>
+                    <div class="scope-wrap">
+                      <canvas id="scope"></canvas>
+                      <div class="scope-idle">NO SIGNAL</div>
+                    </div>
+                  </div>
+
+                  <div class="lcd-side">
+                    <div class="lcd-side-k">Pattern preset</div>
+                    <div class="preset-nav">
+                      <button class="pnav" id="pnav-prev" title="Preset precedente" aria-label="Preset precedente">◀</button>
+                      <div class="preset-name" id="lcd-preset"></div>
+                      <button class="pnav" id="pnav-next" title="Preset successivo" aria-label="Preset successivo">▶</button>
+                    </div>
+                    <div class="lcd-side-rows">
+                      <div class="dsp-row"><span class="dsp-k">Bank</span><span class="dsp-v"><span id="lcd-bank">--</span>/06</span><span class="dsp-k">Res</span><span class="dsp-v" id="res-lcd">1/16</span><span class="dsp-k">Steps</span><span class="dsp-v">16</span></div>
+                    </div>
+                  </div>
+
+                  <div class="lcd-engine-panel">
+                    <div class="lcd-engine-cell">
+                      <div class="lcd-engine-head"><span>VCO</span><b id="wave-lcd">SAW</b></div>
+                      <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
+                        <path class="lcd-graph-grid" d="M0 22H100 M0 12H100"/>
+                        <path class="lcd-graph-line" id="lcd-vco-wave"/>
+                      </svg>
+                    </div>
+                    <div class="lcd-engine-cell">
+                      <div class="lcd-engine-head"><span>VCF</span><b>LP 18</b></div>
+                      <svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
+                        <path class="lcd-graph-grid" d="M0 22H100 M0 12H100"/>
+                        <path class="lcd-graph-line" id="lcd-vcf-curve"/>
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="lcd-params">
+                  <div class="lcd-p">
+                    <div class="lcd-p-k">Freq</div>
+                    <div class="lcd-p-v"><span id="lcd-cut"></span><i>Hz</i></div>
+                    <div class="lcd-p-b"><span id="lcd-cut-b"></span></div>
+                  </div>
+                  <div class="lcd-p">
+                    <div class="lcd-p-k">Res</div>
+                    <div class="lcd-p-v"><span id="lcd-res"></span></div>
+                    <div class="lcd-p-b"><span id="lcd-res-b"></span></div>
+                  </div>
+                  <div class="lcd-p">
+                    <div class="lcd-p-k">Env</div>
+                    <div class="lcd-p-v"><span id="lcd-env"></span></div>
+                    <div class="lcd-p-b"><span id="lcd-env-b"></span></div>
+                  </div>
+                  <div class="lcd-p">
+                    <div class="lcd-p-k">Dec</div>
+                    <div class="lcd-p-v"><span id="lcd-dec"></span><i>s</i></div>
+                    <div class="lcd-p-b"><span id="lcd-dec-b"></span></div>
+                  </div>
+                  <div class="lcd-p">
+                    <div class="lcd-p-k">Acc</div>
+                    <div class="lcd-p-v"><span id="lcd-acc"></span></div>
+                    <div class="lcd-p-b"><span id="lcd-acc-b"></span></div>
+                  </div>
+                </div>
+              </div></div>
+
+            </div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="master-title">Master</div>
+          <div class="gauge-mount">
+            <div class="hy-face">
+              <div class="hy-needle" id="hy-needle"></div>
+            </div>
+          </div>
+
+          <div class="card card-fill">
+            <div class="card-hdr"><span class="card-hdr-txt">Output Level</span></div>
+            <div class="card-body output-body">
+              <div class="fader-bay">
+                <div class="fader-scale"></div>
+                <div class="fader" id="vol-fader" title="Volume — trascina"><div class="fader-cap"></div></div>
+                <div class="meter-col">
+                  <div id="led-meter" class="analog-meter">
+                    <div class="analog-meter-fill"></div>
+                    <div class="analog-meter-clip"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="fader-volume-readout">
+                <div class="knob-lbl">Volume</div>
+                <div class="knob-val" id="vol-val"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="seqbay">
+        <span class="fxscrew tl"></span><span class="fxscrew tr"></span><span class="fxscrew bl"></span><span class="fxscrew br"></span>
+        <div class="seqbay-hdr">
+          <span class="seqbay-title">Sequencer</span>
+          <span class="seqbay-rule"></span>
+          <div class="seq-readout">
+            <span>Step <b id="seq-step">--</b>/16</span>
+            <span>Gate <b id="seq-gate">00</b></span>
+            <span>Pat <b id="seq-pat">01</b></span>
+          </div>
+          <div class="res3-sel" title="Risoluzione step">
+            <button class="btn res3" data-res="1">1/4</button>
+            <button class="btn res3" data-res="2">1/8</button>
+            <button class="btn res3" data-res="4">1/16</button>
+          </div>
+        </div>
+        <div class="seq-pads" id="seq-pads"></div>
+      </div>
+    </section>
+
+    <!-- ── Sequencer ── -->
+    <section class="page" id="page-seq">
+      <div class="col">
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Sequencer Controls</span></div>
+          <div class="card-body seq-bar">
+            <div class="seq-row">
+              <button class="btn transport-btn" data-action="play"><span>▶</span> PLAY</button>
+              <button class="btn transport-btn" data-action="stop"><span>■</span> STOP</button>
+              <i class="bar-sep"></i>
+              <div id="pat-btns-seq" title="Variazione del pattern — a tempo entra a fine battuta"></div>
+              <i class="bar-sep"></i>
+              <button class="btn sm" id="shuffle-btn">SHUFFLE</button>
+              <button class="btn sm" id="random-btn">RANDOM</button>
+              <button class="btn sm btn-red" id="clear-btn">CLEAR</button>
+              <i class="bar-sep"></i>
+              <button class="btn sm" data-res="1">1/4</button>
+              <button class="btn sm" data-res="2">1/8</button>
+              <button class="btn sm" data-res="4">1/16</button>
+            </div>
+            <div class="seq-row">
+              <div class="scale-sel" title="Tonalità e scala evidenziate nel piano roll">
+                <button class="mini-sw on" id="scale-sw" aria-pressed="true" aria-label="Evidenzia la scala nel piano roll"><span class="mini-led"></span></button>
+                <span class="scale-lbl">Scale</span>
+                <select id="scale-root" aria-label="Tonalità"></select>
+                <select id="scale-type" aria-label="Scala">
+                  <option value="minor">Minor</option>
+                  <option value="phrygian">Phrygian</option>
+                  <option value="harmonic">Harm Minor</option>
+                  <option value="pentatonic">Pentatonic</option>
+                  <option value="major">Major</option>
+                  <option value="chromatic">Chromatic</option>
+                </select>
+              </div>
+              <i class="bar-sep"></i>
+              <div class="srcmode" title="Sorgente delle note">
+                <div class="srcmode-thumb" id="srcmode-thumb"></div>
+                <button class="srcmode-opt" data-source="midi">MIDI</button>
+                <button class="srcmode-opt" data-source="seq">SEQ</button>
+              </div>
+              <div class="seq-status">STEP <b id="slcd">01</b>/16 &nbsp;·&nbsp; PAT <b id="pr-pat">01</b> &nbsp;·&nbsp; BPM <b data-bpm></b></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-fill">
+          <div class="card-hdr"><span class="card-hdr-txt">Piano Roll — Pattern <span id="pr-title-pat">01</span></span></div>
+          <div class="card-body pr-body">
+            <div class="pr-screen">
+              <div class="pr-main">
+                <div id="piano-keys"></div>
+                <div class="pr-grid"><canvas id="piano-roll-canvas"></canvas></div>
+              </div>
+              <div class="pr-mods">
+                <span>SLIDE</span><div id="slide-row"></div>
+                <span>ACCENT</span><div id="accent-row"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ── FX ── -->
+    <section class="page" id="page-fx">
+      <div class="fxrack">
+        <span class="fxscrew tl"></span><span class="fxscrew tr"></span><span class="fxscrew bl"></span><span class="fxscrew br"></span>
+        <div class="fxunit" id="fxunit-delay">
+          <div class="fxunit-head">
+            <button class="fxpower" title="On / Off" aria-label="DELAY"><span class="fxled"></span></button>
+            <div><div class="fxunit-name">DELAY</div><div class="fxunit-tag">Damped echo</div></div>
+          </div>
+          <div class="dsp fxunit-dsp">
+            <div class="dsp-row dsp-row-main"><span class="dsp-k">Mix</span><span class="dsp-big" id="dsp-delayMix"></span></div>
+            <div class="dsp-bar"><i id="bar-delayMix"></i></div>
+            <div class="dsp-row"><span class="dsp-k">Time</span><span class="dsp-v" id="dsp-delayTime"></span></div>
+            <div class="dsp-row"><span class="dsp-k">Fdbk</span><span class="dsp-v" id="dsp-delayFeedback"></span></div>
+          </div>
+          <div class="fxunit-knobs">
+            <div class="knob-wrap fxk">
+              <div class="knob knob-s" data-param="delayTime"></div>
+              <div class="knob-lbl">Time</div><div class="knob-val"></div>
+            </div>
+            <div class="knob-wrap fxk fxk-master">
+              <div class="knob knob-l fx-master" data-param="delayMix"></div>
+              <div class="knob-lbl">Mix</div><div class="knob-val"></div>
+            </div>
+            <div class="knob-wrap fxk">
+              <div class="knob knob-s" data-param="delayFeedback"></div>
+              <div class="knob-lbl">Fdbk</div><div class="knob-val"></div>
+            </div>
+          </div>
+          <div class="fx-routing"><span>Input</span><i class="fx-routing-line"></i><span>Echo bus</span></div>
+        </div>
+        <div class="fxunit" id="fxunit-reverb">
+          <div class="fxunit-head">
+            <button class="fxpower" title="On / Off" aria-label="REVERB"><span class="fxled"></span></button>
+            <div><div class="fxunit-name">REVERB</div><div class="fxunit-tag">Stereo hall</div></div>
+          </div>
+          <div class="dsp fxunit-dsp">
+            <div class="dsp-row dsp-row-main"><span class="dsp-k">Mix</span><span class="dsp-big" id="dsp-reverbMix"></span></div>
+            <div class="dsp-bar"><i id="bar-reverbMix"></i></div>
+            <div class="dsp-row"><span class="dsp-k">Size</span><span class="dsp-v" id="dsp-reverbSize"></span></div>
+            <div class="dsp-row"><span class="dsp-k">Damp</span><span class="dsp-v" id="dsp-reverbDamp"></span></div>
+          </div>
+          <div class="fxunit-knobs">
+            <div class="knob-wrap fxk">
+              <div class="knob knob-s" data-param="reverbSize"></div>
+              <div class="knob-lbl">Size</div><div class="knob-val"></div>
+            </div>
+            <div class="knob-wrap fxk fxk-master">
+              <div class="knob knob-l fx-master" data-param="reverbMix"></div>
+              <div class="knob-lbl">Mix</div><div class="knob-val"></div>
+            </div>
+            <div class="knob-wrap fxk">
+              <div class="knob knob-s" data-param="reverbDamp"></div>
+              <div class="knob-lbl">Damp</div><div class="knob-val"></div>
+            </div>
+          </div>
+          <div class="fx-routing"><span>Send</span><i class="fx-routing-line"></i><span>Hall out</span></div>
+        </div>
+        <div class="fxunit" id="fxunit-dist">
+          <div class="fxunit-head">
+            <button class="fxpower" title="On / Off" aria-label="DISTORTION"><span class="fxled"></span></button>
+            <div><div class="fxunit-name">DISTORTION</div><div class="fxunit-tag">tanh drive · DC block</div></div>
+          </div>
+          <div class="dsp fxunit-dsp">
+            <div class="dsp-row dsp-row-main"><span class="dsp-k">Drive</span><span class="dsp-big" id="dsp-distortion"></span></div>
+            <div class="dsp-bar"><i id="bar-distortion"></i></div>
+            <div class="dsp-row"><span class="dsp-k">Tone</span><span class="dsp-v" id="dsp-distTone"></span></div>
+            <div class="dsp-row"><span class="dsp-k">Level</span><span class="dsp-v" id="dsp-distLevel"></span></div>
+          </div>
+          <div class="fxunit-knobs">
+            <div class="knob-wrap fxk">
+              <div class="knob knob-s" data-param="distTone"></div>
+              <div class="knob-lbl">Tone</div><div class="knob-val"></div>
+            </div>
+            <div class="knob-wrap fxk fxk-master">
+              <div class="knob knob-l fx-master" data-param="distortion"></div>
+              <div class="knob-lbl">Drive</div><div class="knob-val"></div>
+            </div>
+            <div class="knob-wrap fxk">
+              <div class="knob knob-s" data-param="distLevel"></div>
+              <div class="knob-lbl">Level</div><div class="knob-val"></div>
+            </div>
+          </div>
+          <div class="fx-routing"><span>Pre filter</span><i class="fx-routing-line"></i><span>Drive out</span></div>
+        </div>
+        <div class="fxunit" id="fxunit-chorus">
+          <div class="fxunit-head">
+            <button class="fxpower" title="On / Off" aria-label="CHORUS"><span class="fxled"></span></button>
+            <div><div class="fxunit-name">CHORUS</div><div class="fxunit-tag">Modulated delay</div></div>
+          </div>
+          <div class="dsp fxunit-dsp">
+            <div class="dsp-row dsp-row-main"><span class="dsp-k">Mix</span><span class="dsp-big" id="dsp-chorusMix"></span></div>
+            <div class="dsp-bar"><i id="bar-chorusMix"></i></div>
+            <div class="dsp-row"><span class="dsp-k">Rate</span><span class="dsp-v" id="dsp-chorusRate"></span></div>
+            <div class="dsp-row"><span class="dsp-k">Depth</span><span class="dsp-v" id="dsp-chorusDepth"></span></div>
+          </div>
+          <div class="fxunit-knobs">
+            <div class="knob-wrap fxk">
+              <div class="knob knob-s" data-param="chorusRate"></div>
+              <div class="knob-lbl">Rate</div><div class="knob-val"></div>
+            </div>
+            <div class="knob-wrap fxk fxk-master">
+              <div class="knob knob-l fx-master" data-param="chorusMix"></div>
+              <div class="knob-lbl">Mix</div><div class="knob-val"></div>
+            </div>
+            <div class="knob-wrap fxk">
+              <div class="knob knob-s" data-param="chorusDepth"></div>
+              <div class="knob-lbl">Depth</div><div class="knob-val"></div>
+            </div>
+          </div>
+          <div class="fx-routing"><span>Mono in</span><i class="fx-routing-line"></i><span>Stereo out</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Preset ── -->
+    <section class="page" id="page-preset">
+      <div class="preset-rack">
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Factory Pattern Preset</span></div>
+          <div class="card-body preset-col">
+            <div class="select"><select id="factory-select" aria-label="Pattern di fabbrica"></select><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></div>
+            <div class="dsp fp-facts">
+              <div><div class="dsp-k">Tempo</div><div class="dsp-big" id="fp-tempo"></div></div>
+              <div><div class="dsp-k">Gate</div><div class="dsp-big" id="fp-gate"></div></div>
+              <div><div class="dsp-k">Acc · Slide</div><div class="dsp-big" id="fp-artic"></div></div>
+              <div><div class="dsp-k">Scala</div><div class="dsp-big" id="fp-scale"></div></div>
+            </div>
+            <div class="dsp fp-pattern">
+              <div class="dsp-row"><span class="dsp-k">Pattern preview</span><span class="dsp-v">16 step</span></div>
+              <div id="fp-preview"></div>
+              <div class="fp-legend"><span class="dsp-k">■ gate</span><span class="dsp-k acc">■ accent</span><span class="dsp-k">▸ slide</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Synth Preset</span></div>
+          <div class="card-body preset-col">
+            <div class="select"><select id="synth-select" aria-label="Timbro"></select><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></div>
+            <div class="dsp preset-display">
+              <div class="dsp-row"><span class="dsp-k">Timbro</span><span class="dsp-v" id="sp-name"></span></div>
+              <div id="synth-bars"></div>
+              <div class="tone-plot" aria-hidden="true">
+                <svg viewBox="0 0 300 110" preserveAspectRatio="none">
+                  <path class="tone-plot-grid" d="M0 88H300 M0 55H300 M75 0V110 M150 0V110 M225 0V110"/>
+                  <path class="tone-curve" id="sp-curve"/>
+                  <circle class="tone-res-dot" id="sp-res-dot" r="3"/>
+                </svg>
+              </div>
+              <div class="preset-specs">
+                <div class="preset-spec"><b>Engine</b><span>ACID VCO</span></div>
+                <div class="preset-spec"><b>Filter</b><span>18 dB LP</span></div>
+                <div class="preset-spec"><b>Scope</b><span>SYNTH ONLY</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Actions</span></div>
+          <div class="card-body preset-actions-body">
+            <div class="dsp loaded">
+              <div class="dsp-k">Selected</div>
+              <div id="loaded-name"></div>
+              <div id="loaded-type"></div>
+              <div class="loaded-ready"><i class="dot"></i>Ready</div>
+            </div>
+            <button class="btn acid" id="load-preset-btn">▶ LOAD PRESET</button>
+
+            <div class="user-library-label">User Library</div>
+            <div class="ul-new">
+              <input id="ul-name" type="text" placeholder="Pattern name…" aria-label="Nome del pattern" maxlength="30">
+              <button class="btn acid" id="ul-save">SAVE</button>
+            </div>
+            <div id="ul-list"></div>
+            <div class="memory-status">
+              <span><i class="memory-status-led"></i>Local memory</span>
+              <b id="ul-count"></b>
+            </div>
+
+            <i class="rule push-down"></i>
+            <div class="preset-transport">
+              <button class="btn transport-btn" data-action="play"><span>▶</span> PLAY</button>
+              <button class="btn transport-btn" data-action="stop"><span>■</span> STOP</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ── Settings ── -->
+    <section class="page" id="page-settings">
+      <div class="settings-atmosphere" aria-hidden="true"></div>
+      <div class="settings-grid">
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Tempo</span></div>
+          <div class="card-body">
+            <div class="dsp bpm-field">
+              <div class="dsp-big" id="bpm-display" data-bpm title="Clicca e digita"></div>
+              <div class="dsp-unit">BPM</div>
+            </div>
+            <div class="set-hint"><span class="own-tempo">Clicca il numero e digita · Invio</span><span class="daw-tempo">Il tempo lo detta la DAW</span></div>
+            <div class="bpm-row">
+              <div class="keycap" data-nudge="-1"><div class="keycap-base"><div class="keycap-top"><span class="keycap-num">−</span></div></div></div>
+              <div class="keycap" data-nudge="1"><div class="keycap-base"><div class="keycap-top"><span class="keycap-num">+</span></div></div></div>
+            </div>
+            <div class="bpm-row">
+              <button class="btn sm acid" data-nudge-size="1">±1</button>
+              <button class="btn sm" data-nudge-size="5">±5</button>
+              <button class="btn sm" data-nudge-size="10">±10</button>
+            </div>
+            <div class="keycap" id="tap-btn"><div class="keycap-base"><div class="keycap-top"><span class="keycap-num">TAP TEMPO</span></div></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Playback Mode</span></div>
+          <div class="card-body">
+            <button class="mode" data-source="seq"><i class="dot"></i><span><b>SEQUENCER</b>Il pattern gira con PLAY</span></button>
+            <button class="mode" data-source="midi"><i class="dot"></i><span><b>MIDI IN</b>Pattern transpose</span></button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Feel</span></div>
+          <div class="card-body">
+            <div class="range-head"><span>SHUFFLE</span><b id="swing-val"></b></div>
+            <input type="range" min="0" max="75" value="0" class="acid-range" id="swing-range" aria-label="Shuffle">
+            <div class="range-head"><span>ACCENT AMT</span><b id="accamt-val"></b></div>
+            <input type="range" min="0" max="100" value="75" class="acid-range" id="accamt-range" aria-label="Accent">
+            <div class="set-hint">Swing sposta gli step pari · Accent regola la spinta</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Oscillatore</span></div>
+          <div class="card-body">
+            <div class="osc-panel">
+              <div class="osc-waves">
+                <button class="wave-btn" data-wave="saw">SAW</button>
+                <button class="wave-btn" data-wave="square">SQR</button>
+              </div>
+              <div class="knob-wrap">
+                <div class="knob knob-t" data-param="tuning"></div>
+                <div class="knob-lbl">Tuning</div><div class="knob-val"></div>
+              </div>
+            </div>
+            <div class="set-hint">Forma d'onda e accordatura della macchina, ±12 semitoni.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Audio Engine</span></div>
+          <div class="card-body">
+            <div class="dsp engine">
+              <div class="engine-status"><i class="dot"></i><span id="audio-status"></span></div>
+              <div class="dsp-row"><span class="dsp-k">Engine</span><span class="dsp-v">TB-303 DSP</span></div>
+              <div class="dsp-row"><span class="dsp-k">VCF</span><span class="dsp-v">Huovilainen ladder</span></div>
+              <div class="dsp-row"><span class="dsp-k">VCO</span><span class="dsp-v">PolyBLEP saw/sqr</span></div>
+              <div class="dsp-row"><span class="dsp-k">Output</span><span class="dsp-v">Stereo</span></div>
+            </div>
+            <div class="set-hint web-only">L'audio parte al primo PLAY (gesto utente)</div>
+            <div class="set-hint plugin-only">Uscita, buffer e frequenza li decide la DAW</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-wide">
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">Keyboard — Pattern Transpose</span></div>
+          <div class="card-body">
+            <div class="set-hint web-only">In <b>MIDI mode</b> (toggle nel SEQUENCER) la nota non suona da sola: diventa la <strong>root del pattern</strong>. Tieni premuto e la bassline gira in quella tonalità — <strong>A</strong> = C3, il pattern come è scritto:</div>
+            <div class="set-hint plugin-only">In <b>MIDI mode</b> (toggle nel SEQUENCER) le note della traccia non suonano da sole: diventano la <strong>root del pattern</strong>, e <strong>C3</strong> è il pattern come è scritto. Con MIDI mode spento suonano il synth direttamente.</div>
+            <div class="kbdkeys web-only"><div class="kbdkey"><b>A</b><span>C</span></div><div class="kbdkey"><b>W</b><span>C#</span></div><div class="kbdkey"><b>S</b><span>D</span></div><div class="kbdkey"><b>E</b><span>D#</span></div><div class="kbdkey"><b>D</b><span>E</span></div><div class="kbdkey"><b>F</b><span>F</span></div><div class="kbdkey"><b>T</b><span>F#</span></div><div class="kbdkey"><b>G</b><span>G</span></div><div class="kbdkey"><b>Y</b><span>G#</span></div><div class="kbdkey"><b>H</b><span>A</span></div><div class="kbdkey"><b>U</b><span>A#</span></div><div class="kbdkey"><b>J</b><span>B</span></div><div class="kbdkey"><b>K</b><span>C</span></div></div>
+            <i class="rule"></i>
+            <ol class="howto">
+              <li><b>Premi un tasto</b> — il pattern riparte dallo step 1 nella tonalità di quella nota.</li>
+              <li><b>Tieni e premi un secondo tasto</b> — ritraspone a tempo <i>senza</i> ripartire da capo: è il legato del piano roll.</li>
+              <li><b>Rilascia tutto</b> — il sequencer si ferma. Priorità all'ultimo tasto premuto.</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr"><span class="card-hdr-txt">About</span></div>
+          <div class="card-body">
+            <div class="about-logo-shell"><img class="about-logo" src="assets/branding/acidlab-logo-header.webp" alt="AcidLab — Bass Synthesizer"></div>
+            <div class="about-version">VERSION 1.1.0</div>
+            <i class="rule"></i>
+            <p class="about-text">Clone software del Roland TB-303.<br>DSP C++/JUCE · UI WebView HTML.<br>Engine WebAudio nel browser.<br><br>Eugenio Bellini — NABA UI/UX 2026</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div></div></div>
+
+<div id="rotate-hint">
+  <svg viewBox="0 0 64 64" aria-hidden="true">
+    <rect x="18" y="10" width="20" height="32" rx="3"/>
+    <rect x="12" y="47" width="32" height="11" rx="2" opacity=".34"/>
+    <path d="M44 15a17 17 0 0 1 7 15"/>
+    <path d="M41 9.5 46.5 16 40 20"/>
+  </svg>
+  <div><b>Gira il tablet</b><i>AcidLab suona in orizzontale</i></div>
+</div>
+
+<script src="js/presets.js"></script>
+<script src="js/params.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/piano-roll.js"></script>
+<script src="js/displays.js"></script>
+<script src="js/tb303-dsp.js"></script>
+<script src="js/backend-web.js"></script>
+<script src="js/backend-juce.js"></script>
+<script src="js/app.js"></script>
+<script src="js/library.js"></script>
+<script src="js/shell.js"></script>
+</body>
+</html>

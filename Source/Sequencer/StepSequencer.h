@@ -1,93 +1,95 @@
 #pragma once
 #include "Pattern.h"
-#include "../Synth/TB303Engine.h"
-#include <JuceHeader.h>
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 #include <atomic>
+#include <optional>
+#include <vector>
 
+class TB303Engine;
+
+// Sequencer a 16 step. La posizione e' un numero reale di step: col transport
+// dell'host si ricava dalla ppq, da solo avanza col proprio clock.
 class StepSequencer
 {
 public:
-    static constexpr int NUM_PATTERNS = 8;
+    static constexpr int NUM_PATTERNS = 9;
+    static constexpr int PATTERN_ROOT = 48;   // Do3: la nota MIDI che non traspone
 
-    // Root su cui sono scritti i pattern factory (C3 = riga piu' bassa
-    // del piano roll, che copre C3..B4). In MIDI mode la nota
-    // in arrivo diventa la nuova root e il pattern viene trasposto di
-    // (nota - PATTERN_ROOT) semitoni, come fa Acid V dentro Ableton.
-    static constexpr int PATTERN_ROOT = 48;
+    void prepare (double sampleRate);
 
-    StepSequencer();
-
-    void prepare(double sampleRate);
-
-    // Call once per audio block to sync BPM + phase from host playhead
-    void syncBpm(juce::AudioPlayHead* playHead, double fallbackBpm);
-    // Call once per sample inside the audio loop — fires noteOn when step changes
-    void advanceSample(TB303Engine& engine);
-
-    // Transport
-    void play();
-    void stop();
-    void reset();
-    bool isPlaying() const;
-
-    // Pattern management (UI thread safe via atomic / copy-on-write)
-    //
-    // Durante la riproduzione selectPattern() NON cambia subito: accoda. Il
-    // pattern nuovo entra quando quello corrente chiude il giro, come sul
-    // TB-303. getPendingPattern() dice cosa c'e' in attesa (-1 = niente), cosi'
-    // la UI puo' far lampeggiare il tasto accodato invece di accenderlo.
-    void        selectPattern(int index);
-    int         getCurrentPatternIndex() const;
-    int         getPendingPattern() const
-                { return pendingPattern.load(std::memory_order_relaxed); }
-    Pattern&    getPattern(int index);
-    const Pattern& getPattern(int index) const;
-
-    // Current step for UI highlight
-    int getCurrentStep() const;
-
-    // Step resolution: 1=quarter, 2=eighth, 4=sixteenth
-    void setStepResolution(int r);
-    int  getStepResolution() const { return stepResolution; }
-
-    // Trasposizione del pattern in semitoni (audio thread only)
-    void setTranspose(int semitones) { transpose = semitones; }
-    int  getTranspose() const        { return transpose; }
-
-    // Swing: allunga gli step pari e accorcia i dispari della stessa quantita',
-    // cosi' la durata di ogni coppia resta invariata e il tempo non deriva.
-    // 0.0 = griglia dritta. Limitato a 0.45 per non azzerare lo step dispari.
-    void setSwing(float amount)
+    // ── Thread audio ─────────────────────────────────────────────────────
+    struct Clock
     {
-        swing = juce::jlimit(0.0, 0.45, static_cast<double>(amount));
-    }
+        double bpm = 120.0;
+        std::optional<double> ppq;                       // presente = segue l'host
+        std::optional<std::pair<double, double>> loop;   // inizio e fine in ppq
+    };
+
+    void play();
+    void stop (TB303Engine&);
+    void beginBlock (const Clock&);
+    void advanceSample (TB303Engine&);
+    void setTranspose (int semitones) { transpose = semitones; }
+
+    // Allunga gli step pari e accorcia i dispari: la coppia dura sempre uguale.
+    void setSwing (double amount) { swing = juce::jlimit (0.0, 0.45, amount); }
+
+    // ── Qualsiasi thread ─────────────────────────────────────────────────
+    bool isPlaying()      const { return playing.load (std::memory_order_relaxed); }
+    int  getCurrentStep() const { return currentStep.load (std::memory_order_relaxed); }
+
+    // In riproduzione il cambio si accoda ed entra a fine giro.
+    void selectPattern (int index);
+    int  getCurrentPatternIndex() const { return currentPattern.load (std::memory_order_relaxed); }
+    int  getPendingPattern()      const { return pendingPattern.load (std::memory_order_relaxed); }
+
+    // Sequenza di pattern suonata in ciclo, un giro ciascuno. Meno di due = nessuna.
+    void setChain (const std::vector<int>& patternIndexes);
+    std::vector<int> getChain() const;
+
+    // Sostituisce tutti i pattern: subito da fermo, a fine giro in riproduzione.
+    using Bank = std::array<Pattern, NUM_PATTERNS>;
+    void loadBank (const Bank&);
+    void cancelQueuedBank() { bankQueued.store (false, std::memory_order_relaxed); }
+
+    // Quello che va salvato: il banco in attesa, se c'e', altrimenti l'attuale.
+    const Pattern& getPatternToSave (int index) const;
+
+    Pattern&       getPattern (int index)       { return patterns[static_cast<size_t> (juce::jlimit (0, NUM_PATTERNS - 1, index))]; }
+    const Pattern& getPattern (int index) const { return patterns[static_cast<size_t> (juce::jlimit (0, NUM_PATTERNS - 1, index))]; }
+
+    // Step per quarto: 1, 2 o 4
+    void setStepResolution (int stepsPerQuarter);
+    int  getStepResolution() const { return resolution.load (std::memory_order_relaxed); }
 
 private:
-    std::array<Pattern, NUM_PATTERNS> patterns;
+    juce::int64 stepIndexAt (double pos) const;
+    double      stepStart (juce::int64 index) const;
+    void        enterStep (TB303Engine&, juce::int64 index);
+    void        advancePattern();
+    bool        applyQueuedBank();
 
-    double sampleRate      = 44100.0;
-    double samplesPerStep  = 0.0;
-    double sampleCounter   = 0.0;
+    Bank patterns, queuedBank;
+    std::atomic<bool> bankQueued { false };
 
-    int currentPatternIdx  = 0;
-    int currentStep        = 0;
-    int previousNote       = 36;
-    bool previousSlide     = false;
-    int  stepResolution    = 4;        // 1=quarter, 2=eighth, 4=sixteenth
-    int    transpose       = 0;        // semitoni, impostato dalla nota MIDI
-    double swing           = 0.0;      // 0..0.45
-    bool playing           = false;
-    bool firstBeat         = false;   // fires step 0 on first processBlock call
-    bool needsHostResync   = false;   // phase-lock to host on first block after play()
-    double lastPpqPos      = -1.0;    // previous block ppqPosition, for loop detection
+    double sampleRate     = 44100.0;
+    double position       = 0.0;
+    double stepsPerSample = 0.0;
+    double swing          = 0.0;
+    double loopStart = 0.0, loopEnd = 0.0;
+    bool   followingHost  = false;
+    std::optional<juce::int64> lastIndex;
+    bool   previousSlide  = false;
+    int    transpose      = 0;
+    int    chainPosition  = -1;
 
-    std::atomic<int> currentStepAtomic    { 0 };
-    // Il pattern che sta suonando davvero: currentPatternIdx cambia sul thread
-    // audio quando la coda entra, quindi la UI non puo' leggerlo direttamente.
-    std::atomic<int> currentPatternAtomic { 0 };
-    std::atomic<int> pendingPattern       { -1 };   // -1 = nessuna coda
+    std::atomic<bool> playing        { false };
+    std::atomic<int>  currentStep    { 0 };
+    std::atomic<int>  currentPattern { 0 };
+    std::atomic<int>  pendingPattern { -1 };
+    std::atomic<int>  resolution     { 4 };
 
-    void advanceStep(TB303Engine& engine, double bpm);
-    void sendStepEvents(TB303Engine& engine, int step);
+    // Catena impacchettata: 4 bit di lunghezza, poi 4 bit per pattern.
+    std::atomic<uint64_t> chain { 0 };
 };

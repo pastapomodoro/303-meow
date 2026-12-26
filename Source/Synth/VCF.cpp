@@ -1,105 +1,64 @@
 #include "VCF.h"
+#include <algorithm>
 #include <cmath>
 
-VCF::VCF() {}
-
-void VCF::prepare(double sr, int /*blockSize*/)
+namespace
 {
-    sampleRate = sr;
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kOversampling = 4.0;
+    constexpr double kCutoffTrim   = 1.9;          // porta il punto a -3 dB sul valore del knob
+    constexpr double kTrackingRef  = 130.81278265; // Do3
+}
+
+void VCF::prepare (double newSampleRate)
+{
+    sampleRate = newSampleRate;
     reset();
 }
 
 void VCF::reset()
 {
-    for (int i = 0; i < 4; ++i)
-    {
-        stage[i]     = 0.0;
-        stageTanh[i] = 0.0;
-    }
-    prevInput = 0.0;
-    dcX = dcY = 0.0;
+    std::fill (std::begin (stage),     std::end (stage),     0.0);
+    std::fill (std::begin (stageTanh), std::end (stageTanh), 0.0);
+    previousInput = dcX = dcY = 0.0;
 }
 
-void VCF::setCutoff(float hz)   { baseCutoff = hz; }
-void VCF::setResonance(float r) { resonance  = r;  }
-void VCF::setEnvMod(float a)    { envMod     = a;  }
-void VCF::setAccentMod(float a) { accentMod  = a;  }
-
-// Pre-warped bilinear coefficient for the Huovilainen model.
-// We run the filter at 2x the host sample rate, so we use sampleRate*2.
-double VCF::computeCutoffG(double cutoffHz) const
+double VCF::ladderStep (double input, double g, double feedback)
 {
-    double sr2x = sampleRate * 2.0;
-    double f    = juce::jlimit(20.0, sr2x * 0.49, cutoffHz);
-    double g    = std::tan(juce::MathConstants<double>::pi * f / sr2x);
-    return g / (1.0 + g);
-}
-
-// One 4-pole ladder step — called twice per external sample (2x oversampling).
-void VCF::filterStep(double input, double g, double res4)
-{
-    double fb = std::tanh((input - res4 * stage[3]) * 0.5);
+    double source = std::tanh ((input - feedback * stage[3]) * 0.5);
 
     for (int i = 0; i < 4; ++i)
     {
-        double stageIn  = (i == 0) ? fb : stageTanh[i - 1];
-        double v        = g * (stageIn - stageTanh[i]);
-        double newStage = v + stage[i];
-        stage[i]        = newStage + v;           // trapezoidal integrator
-        stageTanh[i]    = std::tanh(stage[i] * 0.5);
+        stage[i]    += 2.0 * g * (source - stageTanh[i]);
+        stageTanh[i] = std::tanh (stage[i] * 0.5);
+        source       = stageTanh[i];
     }
+    return stageTanh[2];
 }
 
-float VCF::dcBlock(float input)
+double VCF::process (double input, double envelope, double accentEnvelope, double noteHz)
 {
-    double xn = static_cast<double>(input);
-    double yn = xn - dcX + 0.9995 * dcY;
+    const double octaves = std::log2 (std::clamp (cutoff, 20.0, 18000.0))
+                         + (0.35 + 4.2 * envMod) * envMod * std::pow (std::clamp (envelope, 0.0, 1.0), 0.72)
+                         + accent * 1.1 * accentEnvelope
+                         + 0.32 * std::log2 (noteHz / kTrackingRef);
+
+    const double hz  = std::clamp (std::exp2 (octaves), 20.0, sampleRate * 0.45);
+    const double res = std::clamp (resonance + accentEnvelope * accent * 0.10, 0.0, 0.985);
+
+    const double rate = sampleRate * kOversampling;
+    const double t    = std::tan (kPi * std::clamp (hz * kCutoffTrim, 20.0, rate * 0.45) / rate);
+    const double g    = t / (1.0 + t);
+
+    // La risonanza toglie livello alla fondamentale: si compensa in ingresso.
+    const double x = input * (1.0 + res * 0.5);
+    double out = 0.0;
+    for (int k = 1; k <= 4; ++k)
+        out = ladderStep (previousInput + (x - previousInput) * k * 0.25, g, 4.0 * res);
+    previousInput = x;
+
+    const double xn = out * (1.65 + 0.35 * res);
+    dcY = xn - dcX + 0.9995 * dcY;
     dcX = xn;
-    dcY = yn;
-    return static_cast<float>(yn);
-}
-
-float VCF::processSample(float input, float envInput, float accentInput)
-{
-    // ── Modulated cutoff (log domain) ─────────────────────────────────────
-    double logCutoff  = std::log2(static_cast<double>(
-                          juce::jlimit(20.0f, 18000.0f, baseCutoff)));
-    double envOctaves = static_cast<double>(envMod)    * 3.0
-                      * static_cast<double>(envInput);
-    double accOctaves = static_cast<double>(accentMod) * 1.5
-                      * static_cast<double>(accentInput);
-
-    double modCutoff = std::pow(2.0, logCutoff + envOctaves + accOctaves);
-    modCutoff        = juce::jlimit(20.0, sampleRate * 0.45, modCutoff);
-
-    // Accent subtly boosts resonance
-    double res = static_cast<double>(resonance)
-               + static_cast<double>(accentInput)
-               * static_cast<double>(accentMod) * 0.15;
-    res = juce::jlimit(0.0, 0.99, res);
-
-    // ── 2× oversampling via linear interpolation ──────────────────────────
-    double g    = computeCutoffG(modCutoff);
-    double res4 = res * 4.0;
-
-    // Compensazione risonanza: ad alta res il feedback aspira energia dal
-    // fondamentale. +0.5 per unita' di res compensa il calo di livello.
-    double inputGain = 1.0 + res * 0.5;
-    double inputF    = static_cast<double>(input) * inputGain;
-
-    // First pass: use midpoint between previous and current sample
-    double mid = 0.5 * (prevInput + inputF);
-    filterStep(mid, g, res4);
-
-    // Second pass: actual sample
-    filterStep(inputF, g, res4);
-    prevInput = inputF;
-
-    // Uscita presa al TERZO polo, non al quarto: il VCF del TB-303 e' un
-    // diode ladder a 18 dB/ottava, non i 24 dB/ottava del ladder Moog. E' la
-    // ragione principale del suo timbro piu' aperto e nasale — a 24 dB/ott le
-    // armoniche sopra il taglio spariscono troppo, e la linea non "buca".
-    // Il feedback resta preso da stage[3], quindi la risonanza conserva la
-    // rotazione di fase dei quattro stadi.
-    return dcBlock(static_cast<float>(stageTanh[2] * 2.0));
+    return dcY;
 }

@@ -1,126 +1,101 @@
 #pragma once
-#include <JuceHeader.h>
-#include <array>
-#include "Synth/TB303Engine.h"
-#include "Sequencer/StepSequencer.h"
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
 #include "FX/Delay.h"
+#include "HeldNotes.h"
+#include "Parameters.h"
+#include "Sequencer/StepSequencer.h"
+#include "Synth/TB303Engine.h"
 
 class TB303Processor : public juce::AudioProcessor
 {
 public:
     TB303Processor();
-    ~TB303Processor() override;
 
-    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override;
-
-    bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
-
-    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    void reset() override;
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
-    bool hasEditor() const override;
+    bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override;
-    bool  acceptsMidi() const override;
-    bool  producesMidi() const override;
-    bool  isMidiEffect() const override;
-    double getTailLengthSeconds() const override;
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool   acceptsMidi()  const override { return true; }
+    bool   producesMidi() const override { return false; }
+    bool   isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 10.0; }
 
-    int  getNumPrograms() override;
-    int  getCurrentProgram() override;
-    void setCurrentProgram(int) override;
-    const juce::String getProgramName(int) override;
-    void changeProgramName(int, const juce::String&) override;
+    int  getNumPrograms() override    { return 1; }
+    int  getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
 
-    void getStateInformation(juce::MemoryBlock& destData) override;
-    void setStateInformation(const void* data, int sizeInBytes) override;
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
 
-    // Accessors used by the editor
     juce::AudioProcessorValueTreeState& getAPVTS() { return apvts; }
     StepSequencer& getSequencer()                  { return sequencer; }
 
-    // Preset system
-    void loadPreset(int index);
-    void loadSynthPreset(int index);
-    int  getCurrentPresetIndex()      const { return currentPresetIndex; }
-    int  getCurrentSynthPresetIndex() const { return currentSynthPresetIndex; }
-    juce::String getCurrentPresetName()    const;
-    juce::String getDisplayPresetName()    const;
+    // Un preset factory carica linea, tempo e la voce con lo stesso nome; un
+    // preset synth cambia solo la voce. -1 = nessuno.
+    void loadPreset (int index);
+    void loadSynthPreset (int index);
+    int  getPresetIndex()      const { return presetIndex.load(); }
+    int  getSynthPresetIndex() const { return synthPresetIndex.load(); }
 
-    // Step resolution
-    void setStepResolution(int r)  { sequencer.setStepResolution(r); }
-    int  getStepResolution() const { return sequencer.getStepResolution(); }
+    // ── Lettura dalla UI ─────────────────────────────────────────────────
+    bool   followsHostTransport() const { return wrapperType != wrapperType_Standalone && wrapperType != wrapperType_Undefined; }
+    bool   hasHostTempo()         const { return hostTempo.load (std::memory_order_relaxed); }
+    double getEffectiveTempo()    const;
+    float  takeOutputPeak()             { return outputPeak.exchange (0.0f, std::memory_order_relaxed); }
 
-    // MIDI mode: la nota in arrivo diventa la root del pattern e il sequencer
-    // parte finche' la nota resta premuta — comportamento "pattern player" di
-    // Acid V/Phoscyon dentro un DAW. Fuori da MIDI mode il MIDI suona note
-    // singole sopra il sequencer, come prima.
-    void setMidiMode(bool on)
-    {
-        if (auto* p = apvts.getParameter("midiMode"))
-            p->setValueNotifyingHost(on ? 1.0f : 0.0f);
-    }
-    bool getMidiMode() const { return pMidiMode->load() > 0.5f; }
+    // Ultimi campioni in uscita, uno ogni quattro, dal piu' vecchio: per l'oscilloscopio.
+    static constexpr int SCOPE_SIZE = 512;
+    std::array<float, SCOPE_SIZE> getScope() const;
+
+    std::atomic<int> editorWidth { 0 };   // 0 = misura predefinita
 
 private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
-    // ── Note tenute in MIDI mode (priorita' all'ultima premuta) ───────────
-    static constexpr int kMaxHeld = 16;
-    std::array<int, kMaxHeld> heldNotes {};
-    int  heldCount = 0;
-    bool lastPatternMode = false;
+    float value (Float::Index i) const { return floatValues[i]->load (std::memory_order_relaxed); }
+    bool  isOn (Toggle::Index i) const { return toggleValues[i]->load (std::memory_order_relaxed) > 0.5f; }
+    void  applyValue (const char* id, float value);
 
-    void handleMidiEvent(const juce::MidiMessage& msg, bool patternMode);
-    void releaseAllHeld();
+    void updateTransport();
+    void updateEffects();
+    void updateMeters (const juce::AudioBuffer<float>&);
+    void handleMidi (const juce::MidiMessage&, bool patternMode);
+
     juce::AudioProcessorValueTreeState apvts;
-    TB303Engine   engine;
-    StepSequencer sequencer;
-    Delay         delay;
-    juce::dsp::Reverb reverb;
+    std::array<std::atomic<float>*, Float::count>  floatValues {};
+    std::array<std::atomic<float>*, Toggle::count> toggleValues {};
 
-    // ── Stadio di uscita ─────────────────────────────────────────────────
-    // Il VCF in autooscillazione piu' l'accent che somma +6 dB arrivano
-    // tranquillamente sopra 0 dBFS: senza niente in fondo alla catena e' il
-    // convertitore del DAW a troncare, ed e' la distorsione peggiore che ci
-    // sia. Il limiter sta a -1 dBFS e lavora solo sui picchi.
+    StepSequencer sequencer;
+    TB303Engine   engine;
+    Delay         delay;
+    juce::dsp::Chorus<float>  chorus;
+    juce::dsp::Reverb         reverb;
     juce::dsp::Limiter<float> limiter;
 
-    // Smoothing dei parametri che, se saltano a inizio blocco, si sentono:
-    // il cutoff perche' rifa' i coefficienti del ladder, gli altri perche'
-    // moltiplicano direttamente il segnale.
-    // Il cutoff e' moltiplicativo: una rampa lineare da 20 Hz a 20 kHz
-    // passerebbe quasi tutto il tempo sopra i 10 kHz, mentre in frequenza
-    // l'orecchio ragiona in ottave.
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smCutoff;
-    juce::SmoothedValue<float> smResonance, smEnvMod, smAccent, smVolume,
-                               smDistortion, smTuning, smSubOsc;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoff;
+    juce::SmoothedValue<float> resonance, envMod, accent, volume, distortion, tuning, subOsc, tone, level;
 
-    int           currentPresetIndex      = -1;
-    int           currentSynthPresetIndex = -1;
+    HeldNotes heldNotes;
+    bool      wasPatternMode = false;
+    float     pitchBend      = 0.0f;   // semitoni
 
-    // Cached parameter pointers (audio thread)
-    std::atomic<float>* pCutoff        = nullptr;
-    std::atomic<float>* pResonance     = nullptr;
-    std::atomic<float>* pEnvMod        = nullptr;
-    std::atomic<float>* pDecay         = nullptr;
-    std::atomic<float>* pAccent        = nullptr;
-    std::atomic<float>* pVolume        = nullptr;
-    std::atomic<float>* pTuning        = nullptr;
-    std::atomic<float>* pWaveform      = nullptr;
-    std::atomic<float>* pDistortion    = nullptr;
-    std::atomic<float>* pTempo         = nullptr;
-    std::atomic<float>* pPlay          = nullptr;
-    std::atomic<float>* pSwing         = nullptr;
-    std::atomic<float>* pMidiMode      = nullptr;
-    std::atomic<float>* pSubOsc        = nullptr;
-    std::atomic<float>* pDelayTime     = nullptr;
-    std::atomic<float>* pDelayFeedback = nullptr;
-    std::atomic<float>* pDelayMix      = nullptr;
-    std::atomic<float>* pReverbSize    = nullptr;
-    std::atomic<float>* pReverbMix     = nullptr;
+    std::atomic<int>    presetIndex { -1 }, synthPresetIndex { -1 };
+    std::atomic<bool>   hostTempo   { false };
+    std::atomic<double> hostBpm     { 120.0 };
+    std::atomic<float>  outputPeak  { 0.0f };
 
-    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    std::array<std::atomic<float>, SCOPE_SIZE> scope {};
+    std::atomic<int> scopePosition { 0 };
+    int scopePhase = 0;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TB303Processor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TB303Processor)
 };

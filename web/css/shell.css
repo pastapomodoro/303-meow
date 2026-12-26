@@ -1,0 +1,38 @@
+/* ── Adattamento allo schermo ── */
+/* Il pannello ha misura fissa e viene scalato intero (shell.js): un reflow
+   romperebbe l'allineamento fra manopole, incisioni e display.
+   --vvh è l'altezza visibile: in Safari la barra indirizzi la cambia. */
+#app-stage {
+  position: fixed; left: 0; top: 0; width: 100%; height: var(--vvh,100%);
+  display: flex; align-items: center; justify-content: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-user-select: none; user-select: none;
+}
+#app-scale { flex: none; width: 1160px; }
+#app-stage input, #app-stage textarea, #app-stage select { -webkit-user-select: text; user-select: text; }
+
+/* Bersagli più generosi sotto il dito. */
+@media (pointer:coarse) {
+  .pmod { min-height: 16px; }
+  .pnav { min-width: 26px; min-height: 26px; }
+}
+
+#rotate-hint {
+  position: fixed; inset: 0; z-index: 9999; display: none; flex-direction: column;
+  align-items: center; justify-content: center; gap: 18px; background: #090d0c;
+  color: #c5cbc7; font-size: 11px; letter-spacing: 3px; text-transform: uppercase;
+  text-align: center; padding: 32px;
+}
+#rotate-hint svg {
+  width: 76px; height: 76px; stroke: #66f50e; fill: none; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 10px rgba(102,245,14,.35));
+}
+#rotate-hint b { display: block; font-size: 12px; font-weight: 500; color: #e6ebe4; }
+#rotate-hint i {
+  display: block; margin-top: 9px; font-style: normal; font-size: 9px; letter-spacing: 2.2px;
+  color: #7d857f;
+}
+body.is-portrait #rotate-hint { display: flex; }
+body.is-portrait #app-stage { visibility: hidden; }
+.host-tempo :is(.bpm-row,#tap-btn,.thumbwheel) { opacity: .45; pointer-events: none; }
